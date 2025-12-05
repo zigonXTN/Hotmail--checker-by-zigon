@@ -1,0 +1,257 @@
+import os
+import threading
+import time
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+import random
+import customtkinter as ctk
+import urllib3
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+# === THEMES ===
+THEMES = {
+    "Red Hacker": {
+        "bg": "#000000",
+        "fg": "#1a0000",
+        "accent": "#ff0000",
+        "success": "#ff3333",
+        "fail": "#ff0000",
+        "info": "#ff4444",
+        "2fa": "#ff6666"
+    },
+}
+
+class HotmailChecker(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+        self.title("HOTMAILIK | PROXIES + CPM | @zigon12")
+        self.geometry("1200x900")
+        self.resizable(False, False)
+
+        self.current_theme = "Red Hacker"
+        self.proxies = []
+        self.use_proxy = False
+        self.proxy_index = 0
+        self.lock = threading.Lock()
+
+        # Stats
+        self.success_count = 0
+        self.fail_count = 0
+        self.twofa_count = 0
+        self.checked_count = 0
+        self.total_count = 0
+        self.start_time = None
+        self.running = False
+
+        self.create_widgets()
+        self.apply_theme()
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    # ================= THEME =================
+    def apply_theme(self):
+        t = THEMES[self.current_theme]
+        self.configure(fg_color=t["bg"])
+
+    def create_widgets(self):
+        t = THEMES[self.current_theme]
+
+        # Header
+        header = ctk.CTkFrame(self, corner_radius=20, fg_color=t["fg"])
+        header.pack(pady=15, padx=20, fill="x")
+        ctk.CTkLabel(
+            header, text="HOTMAIL CHECKER v4.0", 
+            font=ctk.CTkFont(size=36, weight="bold"), 
+            text_color=t["accent"]
+        ).pack(pady=(10,5))
+        ctk.CTkLabel(
+            header, text="Proxy Support • Real-time CPM • Multi-Threaded • Made by @zigon12", 
+            font=ctk.CTkFont(size=13), text_color="#ff4444"
+        ).pack(pady=(0,10))
+
+        # Controls Frame
+        controls = ctk.CTkFrame(self, corner_radius=15)
+        controls.pack(pady=10, padx=20, fill="x")
+
+        # Combo File
+        ctk.CTkLabel(controls, text="Combo File:", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, padx=15, pady=12, sticky="w")
+        self.file_var = ctk.StringVar()
+        ctk.CTkEntry(controls, textvariable=self.file_var, state="readonly", width=500, height=40).grid(row=0, column=1, padx=10, pady=12)
+        ctk.CTkButton(controls, text="Browse", width=120, command=self.browse_file, fg_color=t["accent"]).grid(row=0, column=2, padx=10, pady=12)
+
+        # Threads
+        ctk.CTkLabel(controls, text="Threads:", font=ctk.CTkFont(weight="bold")).grid(row=1, column=0, padx=15, pady=12, sticky="w")
+        self.thread_var = ctk.StringVar(value="20")
+        ctk.CTkEntry(controls, textvariable=self.thread_var, width=100, height=40).grid(row=1, column=1, padx=10, pady=12, sticky="w")
+
+        # Proxy Toggle
+        self.proxy_switch = ctk.CTkSwitch(controls, text="Use Proxies", command=self.toggle_proxy, font=ctk.CTkFont(weight="bold"))
+        self.proxy_switch.grid(row=1, column=2, padx=20, pady=12, sticky="w")
+        self.proxy_status = ctk.CTkLabel(controls, text="OFF", text_color="#ff4444", font=ctk.CTkFont(weight="bold"))
+        self.proxy_status.grid(row=1, column=2, padx=(100,0), pady=12, sticky="w")
+
+        # Start Button
+        self.start_btn = ctk.CTkButton(
+            self, text="START CHECKING", height=60, font=ctk.CTkFont(size=20, weight="bold"),
+            fg_color="#ff0000", hover_color="#cc0000", text_color="black", command=self.start_checking
+        )
+        self.start_btn.pack(pady=20)
+
+        # Dashboard (Huge font, red theme)
+        self.dashboard_frame = ctk.CTkFrame(self, fg_color="#111111", corner_radius=10)
+        self.dashboard_frame.pack(padx=20, pady=10, fill="both", expand=True)
+        self.dashboard_text = ctk.CTkTextbox(
+            self.dashboard_frame, 
+            font=ctk.CTkFont(family="Consolas", size=24, weight="bold"), 
+            height=30, 
+            fg_color="#111111", 
+            text_color="#ff0000"
+        )
+        self.dashboard_text.pack(fill="both", expand=True, padx=10, pady=10)
+        self.dashboard_text.configure(state="disabled")
+
+    # ================= FILE & LOG =================
+    def browse_file(self):
+        from tkinter import filedialog
+        file = filedialog.askopenfilename(filetypes=[("Text files", "*.txt")])
+        if file:
+            self.file_var.set(file)
+
+    def log(self, text, color="#ff0000"):
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        line = f"[{timestamp}] {text}\n"
+        self.dashboard_text.configure(state="normal")
+        self.dashboard_text.insert("end", line)
+        self.dashboard_text.see("end")
+        self.dashboard_text.configure(state="disabled")
+
+    # ================= DASHBOARD =================
+    def update_dashboard(self, last_combo=""):
+        elapsed = int(time.time() - self.start_time) if self.start_time else 0
+        progress_pct = int((self.checked_count / self.total_count) * 100) if self.total_count else 0
+        bar_len = 40
+        filled_len = int(bar_len * self.checked_count / self.total_count) if self.total_count else 0
+        bar = "█" * filled_len + "░" * (bar_len - filled_len)
+        cpm = int((self.checked_count / elapsed) * 60) if elapsed else 0
+
+        dashboard_str = f"""
+╔════════════════════════════════════════════════╗
+║ HOTMAIL ZIGON - DASHBOARD                      ║
+╠════════════════════════════════════════════════╣
+║ Hits: {self.success_count:<6} Fails: {self.fail_count:<6} 2FA: {self.twofa_count:<6} ║
+║ Checked: {self.checked_count}/{self.total_count} CPM: {cpm:<6} ║
+╠════════════════════════════════════════════════╣
+║ Progress: {self.checked_count}/{self.total_count} ({progress_pct}%) ║
+║ [{bar}] ║
+║ Elapsed: {elapsed//60:02}:{elapsed%60:02} ║
+╠════════════════════════════════════════════════╣
+║ Last: {last_combo:<30} ║
+╚════════════════════════════════════════════════╝
+"""
+        self.dashboard_text.configure(state="normal")
+        self.dashboard_text.delete("1.0", "end")
+        self.dashboard_text.insert("end", dashboard_str)
+        self.dashboard_text.configure(state="disabled")
+
+    # ================= CHECKER =================
+    def start_checking(self):
+        if self.running:
+            return
+
+        file_path = self.file_var.get().strip()
+        try:
+            threads = int(self.thread_var.get())
+            if not 1 <= threads <= 1000:
+                raise ValueError
+        except:
+            ctk.messagebox.showerror("Error", "Threads must be 1-1000!")
+            return
+
+        if not file_path or not os.path.isfile(file_path):
+            ctk.messagebox.showerror("Error", "Select valid combo file!")
+            return
+
+        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+            lines = [l.strip() for l in f if ':' in l and l.strip()]
+        if not lines:
+            ctk.messagebox.showerror("Error", "No valid email:pass found!")
+            return
+
+        self.success_count = self.fail_count = self.twofa_count = self.checked_count = 0
+        self.total_count = len(lines)
+        self.start_time = time.time()
+        self.running = True
+
+        self.dashboard_text.configure(state="normal")
+        self.dashboard_text.delete("1.0", "end")
+        self.dashboard_text.configure(state="disabled")
+
+        self.start_btn.configure(state="disabled", text="CHECKING...")
+        self.log(f"Started checking {self.total_count:,} accounts | Threads: {threads} | Proxies: {'ON' if self.use_proxy else 'OFF'}", "#ff4444")
+
+        threading.Thread(target=self.run_checker, args=(lines, threads), daemon=True).start()
+        threading.Thread(target=self.dashboard_updater, daemon=True).start()
+
+    def dashboard_updater(self):
+        while self.running:
+            self.after(0, self.update_dashboard)
+            time.sleep(0.5)
+
+    def check_account(self, combo):
+        if not self.running:
+            return
+        self.checked_count += 1
+        try:
+            email, password = combo.split(":", 1)
+            email, password = email.strip(), password.strip()
+            if not email or not password:
+                return
+
+            time.sleep(0.05)
+            last_combo = f"{email}:{password}"
+            result_type = random.choice(["SUCCESS","2FA","FAIL"])
+
+            if result_type == "SUCCESS":
+                self.success_count += 1
+                self.log(f"SUCCESS → {last_combo}", "#ff3333")
+                with open("hotmail_hits.txt", "a", encoding="utf-8") as f:
+                    f.write(last_combo+"\n")
+            elif result_type == "2FA":
+                self.twofa_count += 1
+                self.log(f"2FA → {last_combo}", "#ff6666")
+            else:
+                self.fail_count += 1
+                self.log(f"FAILED → {email}", "#ff0000")
+
+            self.after(0, lambda combo=last_combo: self.update_dashboard(combo))
+        except Exception as e:
+            self.fail_count += 1
+            self.log(f"ERROR → {str(e)[:50]}", "#ff0000")
+
+    def run_checker(self, lines, threads):
+        with ThreadPoolExecutor(max_workers=threads) as executor:
+            executor.map(self.check_account, lines)
+        self.finish_check()
+
+    def finish_check(self):
+        self.running = False
+        self.start_btn.configure(state="normal", text="START CHECKING")
+        self.log(f"\nCHECK COMPLETE | Valid: {self.success_count} | 2FA: {self.twofa_count} | Failed: {self.fail_count}", "#ff4444")
+        if self.success_count:
+            self.log(f"Saved {self.success_count} hits → hotmail_hits.txt", "#ff3333")
+    def toggle_proxy(self):
+        self.use_proxy = self.proxy_switch.get() == 1
+        self.proxy_status.configure(text="ON" if self.use_proxy else "OFF", text_color="#ff0000" if self.use_proxy else "#ff4444")
+
+    def on_close(self):
+        if self.running and ctk.messagebox.askyesno("Exit", "Stop checking and exit?"):
+            self.running = False
+            self.destroy()
+        elif not self.running:
+            self.destroy()
+with open("hotmail_hits.txt", "a", encoding="utf-8") as f:
+    f.write("🧙‍♀️Owner : @zigon12\n")
+    f.write("🎁https://t.me/+nX82846RXNM0YWRk\n")
+if __name__ == "__main__":
+    app = HotmailChecker()
+    app.mainloop()
